@@ -1,0 +1,6 @@
+.pio/
+.vscode/
+include/settings.h
+modelo.json
+__pycache__/
+*.pyc

@@ -1,0 +1,469 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Detector Wi-Fi · Movimiento humano con CSI y un ESP32</title>
+<meta name="description" content="Cómo detectar movimiento humano solo con la señal Wi-Fi: ondas electromagnéticas, multitrayecto, OFDM, Channel State Information y un modelo entrenado sobre un ESP32.">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js"
+  onload="renderMathInElement(document.body,{delimiters:[{left:'$$',right:'$$',display:true},{left:'\\(',right:'\\)',display:false}]})"></script>
+<style>
+  :root {
+    --bg: #fbfaf7; --fg: #1d1d1f; --muted: #5d5d66; --line: #e3e0d8;
+    --accent: #0b6bcb; --accent2: #d9480f; --card: #ffffff; --code: #f2f0ea;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #121316; --fg: #ececf0; --muted: #a2a2ad; --line: #2b2d33;
+            --accent: #5aa9ff; --accent2: #ff8a50; --card: #1a1c20; --code: #22252b; }
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body { margin: 0; background: var(--bg); color: var(--fg);
+         font: 17px/1.65 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  header.hero { padding: 72px 24px 48px; border-bottom: 1px solid var(--line); }
+  .wrap { max-width: 820px; margin: 0 auto; }
+  .eyebrow { color: var(--accent); font-weight: 600; letter-spacing: .08em; text-transform: uppercase; font-size: 13px; }
+  h1 { font-size: clamp(32px, 5vw, 48px); line-height: 1.1; margin: 12px 0 16px; letter-spacing: -0.02em; }
+  .lede { font-size: 20px; color: var(--muted); margin: 0 0 24px; }
+  .badges a, .badges span { display: inline-block; margin: 0 8px 8px 0; padding: 6px 12px; border: 1px solid var(--line);
+         border-radius: 999px; font-size: 14px; color: var(--fg); text-decoration: none; background: var(--card); }
+  .badges a:hover { border-color: var(--accent); }
+  main { padding: 24px 24px 80px; }
+  nav.toc { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 16px 22px; margin: 32px 0; }
+  nav.toc ol { margin: 6px 0 0; padding-left: 20px; columns: 2; column-gap: 32px; }
+  nav.toc a { color: var(--fg); text-decoration: none; }
+  nav.toc a:hover { color: var(--accent); }
+  h2 { font-size: 28px; margin: 64px 0 12px; letter-spacing: -0.01em; scroll-margin-top: 16px; }
+  h2 .n { color: var(--accent); margin-right: 10px; }
+  h3 { font-size: 20px; margin: 32px 0 8px; }
+  p, li { color: var(--fg); }
+  a { color: var(--accent); }
+  code { background: var(--code); padding: 2px 6px; border-radius: 5px; font-size: .9em; }
+  pre { background: var(--code); padding: 14px 16px; border-radius: 10px; overflow-x: auto; font-size: 14px; line-height: 1.5; }
+  pre code { background: none; padding: 0; }
+  figure { margin: 28px 0; background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 18px; }
+  figure svg { width: 100%; height: auto; display: block; }
+  figcaption { color: var(--muted); font-size: 14px; margin-top: 10px; }
+  table { border-collapse: collapse; width: 100%; margin: 16px 0; font-size: 15px; }
+  th, td { border-bottom: 1px solid var(--line); padding: 8px 10px; text-align: left; vertical-align: top; }
+  th { color: var(--muted); font-weight: 600; }
+  .note { border-left: 3px solid var(--accent2); padding: 4px 16px; margin: 20px 0; color: var(--fg); background: var(--card); border-radius: 0 8px 8px 0; }
+  .key { border-left: 3px solid var(--accent); padding: 4px 16px; margin: 20px 0; background: var(--card); border-radius: 0 8px 8px 0; }
+  .calc { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; margin-top: 12px; }
+  .calc label { font-size: 14px; color: var(--muted); display: block; }
+  .calc input { width: 100%; accent-color: var(--accent); }
+  .calc output { font-weight: 600; font-variant-numeric: tabular-nums; }
+  .katex-display { overflow-x: auto; overflow-y: hidden; padding: 4px 0; }
+  svg text { font-family: system-ui, sans-serif; fill: var(--fg); }
+  .s-line { stroke: var(--fg); } .s-muted { stroke: var(--muted); } .s-acc { stroke: var(--accent); } .s-acc2 { stroke: var(--accent2); }
+  .f-acc { fill: var(--accent); } .f-acc2 { fill: var(--accent2); } .f-card { fill: var(--card); } .f-muted { fill: var(--muted); }
+  .t-muted { fill: var(--muted) !important; }
+  footer { border-top: 1px solid var(--line); padding: 28px 24px; color: var(--muted); font-size: 14px; text-align: center; }
+  @media (max-width: 640px) { nav.toc ol { columns: 1; } body { font-size: 16px; } }
+</style>
+</head>
+<body>
+
+<header class="hero">
+  <div class="wrap">
+    <div class="eyebrow">ESP32 · Wi-Fi sensing · v1.0.0</div>
+    <h1>Ver sin cámaras: detectar movimiento humano con la señal Wi-Fi</h1>
+    <p class="lede">Un ESP32 de pocos euros escucha cómo tu cuerpo deforma las ondas de radio del router. Sin cámaras, sin micrófonos y sin sensores: solo física electromagnética, procesado de señal y un pequeño modelo de aprendizaje automático.</p>
+    <div class="badges">
+      <a href="https://github.com/DARKATOV/esp32-csi">Código en GitHub</a>
+      <a href="#uso">Cómo usarlo</a>
+      <span>ESP32-WROOM-32</span><span>2,4 GHz · 802.11</span><span>Python 3</span>
+    </div>
+  </div>
+</header>
+
+<main class="wrap">
+
+<nav class="toc" aria-label="Contenido">
+  <strong>Contenido</strong>
+  <ol>
+    <li><a href="#idea">La idea en un minuto</a></li>
+    <li><a href="#ondas">Ondas electromagnéticas a 2,4 GHz</a></li>
+    <li><a href="#multitrayecto">Multitrayecto: el eco de la habitación</a></li>
+    <li><a href="#ofdm">OFDM y subportadoras</a></li>
+    <li><a href="#csi">Channel State Information</a></li>
+    <li><a href="#cuerpo">El cuerpo humano ante las ondas</a></li>
+    <li><a href="#fresnel">Zonas de Fresnel: dónde se detecta</a></li>
+    <li><a href="#procesado">Procesado de la señal</a></li>
+    <li><a href="#modelo">El modelo de aprendizaje</a></li>
+    <li><a href="#arquitectura">Arquitectura del sistema</a></li>
+    <li><a href="#uso">Cómo usarlo</a></li>
+    <li><a href="#limites">Límites y privacidad</a></li>
+    <li><a href="#refs">Referencias</a></li>
+  </ol>
+</nav>
+
+<!-- 1 ─────────────────────────────────────────────────────────────── -->
+<h2 id="idea"><span class="n">1</span>La idea en un minuto</h2>
+<p>Cada paquete Wi-Fi que envía tu router viaja por la habitación rebotando en paredes, muebles y personas. Al llegar al receptor, todas esas copias se suman y forman una «huella» del espacio. El chip Wi-Fi tiene que medir esa huella en cada paquete para poder decodificarlo: es la <strong>Channel State Information (CSI)</strong>.</p>
+<p>Si nada se mueve, la huella es estable. Si una persona camina, cambia la longitud de los caminos que rebotan en ella y la huella tiembla. Medir <em>cuánto tiembla</em> es medir si hay movimiento.</p>
+
+<figure>
+<svg viewBox="0 0 760 150" role="img" aria-label="Cadena de procesado: router, aire, ESP32, USB, detector en el PC">
+  <defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" class="f-acc"/></marker></defs>
+  <g font-size="14" text-anchor="middle">
+    <rect x="10" y="40" width="120" height="64" rx="10" class="f-card s-line" fill="none" stroke-width="1.5"/>
+    <text x="70" y="68" font-weight="600">Router</text><text x="70" y="88" class="t-muted" font-size="12">emite tramas</text>
+    <rect x="165" y="40" width="130" height="64" rx="10" class="f-card s-line" fill="none" stroke-width="1.5"/>
+    <text x="230" y="68" font-weight="600">Habitación</text><text x="230" y="88" class="t-muted" font-size="12">rebotes + persona</text>
+    <rect x="330" y="40" width="130" height="64" rx="10" class="f-card s-acc" fill="none" stroke-width="2"/>
+    <text x="395" y="68" font-weight="600">ESP32</text><text x="395" y="88" class="t-muted" font-size="12">mide la CSI</text>
+    <rect x="495" y="40" width="110" height="64" rx="10" class="f-card s-line" fill="none" stroke-width="1.5"/>
+    <text x="550" y="68" font-weight="600">USB</text><text x="550" y="88" class="t-muted" font-size="12">921 600 baud</text>
+    <rect x="640" y="40" width="110" height="64" rx="10" class="f-card s-acc2" fill="none" stroke-width="2"/>
+    <text x="695" y="68" font-weight="600">Detector</text><text x="695" y="88" class="t-muted" font-size="12">Python</text>
+  </g>
+  <g class="s-acc" stroke-width="2" marker-end="url(#ar)">
+    <line x1="132" y1="72" x2="160" y2="72"/><line x1="297" y1="72" x2="325" y2="72"/>
+    <line x1="462" y1="72" x2="490" y2="72"/><line x1="607" y1="72" x2="635" y2="72"/>
+  </g>
+  <text x="380" y="135" text-anchor="middle" class="t-muted" font-size="13">≈ 25–35 medidas por segundo, 51 subportadoras cada una</text>
+</svg>
+<figcaption>Figura 1. Cadena completa. El ESP32 no decide nada: mide y envía; la decisión se toma en el PC.</figcaption>
+</figure>
+
+<!-- 2 ─────────────────────────────────────────────────────────────── -->
+<h2 id="ondas"><span class="n">2</span>Ondas electromagnéticas a 2,4 GHz</h2>
+<p>El Wi-Fi es una onda electromagnética: un campo eléctrico \(\vec E\) y un campo magnético \(\vec B\) que oscilan perpendiculares entre sí y a la dirección de avance \(\vec k\), sosteniéndose mutuamente según las ecuaciones de Maxwell. En el vacío (y, con muy buena aproximación, en el aire) ambos cumplen la ecuación de onda:</p>
+$$\nabla^2 \vec E - \frac{1}{c^2}\frac{\partial^2 \vec E}{\partial t^2} = 0, \qquad |\vec B| = \frac{|\vec E|}{c}$$
+<p>Una solución es la onda plana monocromática, que es la forma de pensar en cada «tono» que emite el router:</p>
+$$\vec E(\vec r, t) = \vec E_0 \cos\!\left(\omega t - \vec k\cdot\vec r + \phi_0\right), \qquad |\vec k| = \frac{2\pi}{\lambda},\ \ \omega = 2\pi f$$
+
+<h3>Longitud de onda</h3>
+<p>La magnitud que manda en todo este proyecto es la longitud de onda:</p>
+$$\lambda = \frac{c}{f} = \frac{3\times 10^{8}\ \text{m/s}}{2{,}452\times 10^{9}\ \text{Hz}} \approx 12{,}2\ \text{cm} \quad (\text{canal } 9)$$
+<p>Doce centímetros es la escala de un antebrazo. Por eso una persona no es «transparente» para el Wi-Fi ni tampoco un obstáculo diminuto: es del tamaño justo para alterar la onda de forma notable, y cada pocos centímetros de movimiento cambian mucho la fase de lo que rebota en ella.</p>
+
+<h3>Potencia y atenuación</h3>
+<p>La potencia transporta el vector de Poynting \(\vec S = \vec E \times \vec H\). En espacio libre se reparte sobre esferas cada vez mayores y cae con el cuadrado de la distancia (ecuación de Friis):</p>
+$$P_r = P_t\, G_t\, G_r \left(\frac{\lambda}{4\pi d}\right)^{2} \quad\Rightarrow\quad \text{FSPL}(4\,\text{m}) = 20\log_{10}\frac{4\pi d}{\lambda} \approx 52\ \text{dB}$$
+<p>En las pruebas el ESP32 recibe el router a unos <strong>−70 dBm</strong>, es decir \(10^{-7}\) mW = 100 picovatios. Es una señal minúscula, pero el chip la mide con una precisión suficiente en amplitud y fase por cada subportadora.</p>
+
+<!-- 3 ─────────────────────────────────────────────────────────────── -->
+<h2 id="multitrayecto"><span class="n">3</span>Multitrayecto: el eco de la habitación</h2>
+<p>En interiores la señal no llega por un solo camino. Llega el rayo directo y además decenas de copias reflejadas, difractadas y dispersadas, cada una con su atenuación \(a_k\) y su retardo \(\tau_k\). El canal entre emisor y receptor a la frecuencia \(f\) es la suma de todas:</p>
+$$H(f, t) = \sum_{k=1}^{K} a_k(t)\, e^{-j 2\pi f \tau_k(t)}$$
+<p>Esta suma es el corazón de todo. Como cada camino llega con una fase distinta, unas frecuencias se suman de forma constructiva y otras se cancelan: es el <strong>desvanecimiento selectivo en frecuencia</strong>. La forma de \(|H(f)|\) depende de la geometría exacta de la habitación, por eso funciona como una huella.</p>
+
+<figure>
+<svg viewBox="0 0 760 300" role="img" aria-label="Habitación con trayecto directo y trayectos reflejados en paredes y en una persona">
+  <rect x="20" y="20" width="720" height="260" rx="6" fill="none" class="s-muted" stroke-width="3"/>
+  <text x="380" y="14" text-anchor="middle" class="t-muted" font-size="12">pared</text>
+  <text x="380" y="296" text-anchor="middle" class="t-muted" font-size="12">pared</text>
+  <!-- paths -->
+  <line x1="90" y1="150" x2="670" y2="150" class="s-acc" stroke-width="3"/>
+  <polyline points="90,150 380,22 670,150" fill="none" class="s-muted" stroke-width="1.5" stroke-dasharray="6 5"/>
+  <polyline points="90,150 300,278 670,150" fill="none" class="s-muted" stroke-width="1.5" stroke-dasharray="6 5"/>
+  <polyline points="90,150 455,225 670,150" fill="none" class="s-acc2" stroke-width="2.5"/>
+  <!-- router -->
+  <rect x="60" y="132" width="40" height="36" rx="6" class="f-card s-line" stroke-width="1.5"/>
+  <line x1="72" y1="132" x2="66" y2="112" class="s-line" stroke-width="2"/><line x1="88" y1="132" x2="94" y2="112" class="s-line" stroke-width="2"/>
+  <text x="80" y="192" text-anchor="middle" font-size="13" font-weight="600">Router</text>
+  <!-- esp -->
+  <rect x="664" y="136" width="44" height="28" rx="4" class="f-acc"/>
+  <text x="686" y="190" text-anchor="middle" font-size="13" font-weight="600">ESP32</text>
+  <!-- person -->
+  <circle cx="455" cy="212" r="11" class="f-acc2"/>
+  <rect x="444" y="225" width="22" height="40" rx="8" class="f-acc2"/>
+  <text x="500" y="250" font-size="13">persona en movimiento</text>
+  <text x="380" y="142" text-anchor="middle" font-size="13" fill="currentColor">trayecto directo (estático)</text>
+  <text x="250" y="64" font-size="12" class="t-muted">reflexión en pared (estática)</text>
+  <text x="560" y="214" font-size="12">reflexión dinámica</text>
+</svg>
+<figcaption>Figura 2. El canal es la suma de caminos estáticos (directo, paredes) y dinámicos (la persona). Solo los dinámicos cambian con el tiempo.</figcaption>
+</figure>
+
+<h3>Componente estática y dinámica</h3>
+<p>Agrupando los caminos que no cambian (\(H_s\)) y el que rebota en la persona (\(H_d\)):</p>
+$$H(f,t) = H_s(f) + a_d(t)\, e^{-j 2\pi d(t)/\lambda}$$
+<p>donde \(d(t)\) es la longitud del camino que pasa por el cuerpo. La amplitud que mide el receptor es entonces:</p>
+$$|H|^2 = |H_s|^2 + a_d^2 + 2\,|H_s|\,a_d \cos\!\left(\frac{2\pi d(t)}{\lambda} + \varphi\right)$$
+<div class="key">El término del coseno es la firma del movimiento. Cada vez que el camino reflejado se alarga una longitud de onda (≈ 12 cm), la amplitud completa un ciclo. Como el camino va y vuelve, basta con que la persona se desplace unos <strong>6 cm</strong> para que la amplitud oscile por completo.</div>
+
+<figure>
+<svg id="fig-osc" viewBox="0 0 760 240" role="img" aria-label="Amplitud del canal en función del desplazamiento de la persona"></svg>
+<div class="calc">
+  <div><label for="r-ad">Fuerza del rebote en la persona \(a_d / |H_s|\): <output id="o-ad"></output></label>
+  <input id="r-ad" type="range" min="0.05" max="0.9" step="0.05" value="0.35"></div>
+  <div><label for="r-f">Canal Wi-Fi: <output id="o-f"></output></label>
+  <input id="r-f" type="range" min="1" max="13" step="1" value="9"></div>
+</div>
+<figcaption>Figura 3. Amplitud recibida mientras una persona se aleja 30 cm a lo largo del camino reflejado (modelo de la ecuación anterior). Las marcas verticales están cada \(\lambda/2\).</figcaption>
+</figure>
+
+<h3>Doppler</h3>
+<p>Visto en el tiempo, ese coseno es un desplazamiento Doppler. Para una persona caminando a \(v \approx 1\) m/s, la frecuencia de oscilación de la amplitud es del orden de:</p>
+$$f_D = \frac{1}{\lambda}\frac{\mathrm{d}\,d(t)}{\mathrm{d}t} \;\lesssim\; \frac{2v}{\lambda} \approx 16\ \text{Hz}$$
+<p>Con 25–35 medidas por segundo se captura el grueso de la energía del movimiento normal. No basta para analizar el espectro Doppler con detalle (habría que muestrear por encima de 2·16 Hz con margen), pero sí para decidir si hay movimiento o no.</p>
+
+<!-- 4 ─────────────────────────────────────────────────────────────── -->
+<h2 id="ofdm"><span class="n">4</span>OFDM y subportadoras</h2>
+<p>El Wi-Fi de 20 MHz no transmite una sola frecuencia: usa <strong>OFDM</strong> (multiplexación por división de frecuencias ortogonales). Divide el canal en 64 subportadoras separadas</p>
+$$\Delta f = \frac{20\ \text{MHz}}{64} = 312{,}5\ \text{kHz}, \qquad T_{\text{útil}} = \frac{1}{\Delta f} = 3{,}2\ \mu\text{s}$$
+<p>Cada símbolo OFDM dura 4 µs: 3,2 µs útiles más un prefijo cíclico de 0,8 µs que absorbe los ecos del multitrayecto. De las 64 subportadoras, 52 llevan energía (48 de datos y 4 pilotos); la central (DC) va a cero y los extremos forman bandas de guarda.</p>
+<p>Para nosotros esto es una ventaja enorme: en lugar de medir el canal en una frecuencia, lo medimos en <strong>51 frecuencias a la vez</strong>, cada una con su propia combinación de fases. Un movimiento que en una subportadora pasa desapercibido se nota en otra.</p>
+
+<figure>
+<svg id="fig-sc" viewBox="0 0 760 260" role="img" aria-label="Amplitud medida en cada subportadora en una trama real"></svg>
+<figcaption>Figura 4. Una trama real capturada con el ESP32 de este proyecto. Eje horizontal: índice de subportadora (−26 a 26). La pendiente suave es el desvanecimiento selectivo en frecuencia de esa habitación. En gris, la DC y las bandas de guarda.</figcaption>
+</figure>
+
+<!-- 5 ─────────────────────────────────────────────────────────────── -->
+<h2 id="csi"><span class="n">5</span>Channel State Information</h2>
+<p>Al principio de cada trama el emisor envía unos símbolos de entrenamiento conocidos, el <strong>LLTF</strong> (<em>Legacy Long Training Field</em>). Como el receptor sabe qué se envió (\(X_k\)) y mide qué llegó (\(Y_k\)), puede estimar el canal en cada subportadora \(k\):</p>
+$$Y_k = H_k X_k + N_k \quad\Rightarrow\quad \hat H_k = \frac{Y_k}{X_k} = |\hat H_k|\, e^{j\angle \hat H_k}$$
+<p>Ese vector de 64 números complejos es la CSI. El chip lo necesita para ecualizar y decodificar; el ESP32 permite además entregárselo a nuestro programa mediante una función de callback.</p>
+
+<h3>Formato en el ESP32</h3>
+<table>
+  <tr><th>Campo</th><th>Valor</th></tr>
+  <tr><td>Origen</td><td>LLTF, 64 subportadoras (configuración <code>lltf_en</code>)</td></tr>
+  <tr><td>Codificación</td><td>2 bytes por subportadora: parte imaginaria y parte real, enteros con signo de 8 bits</td></tr>
+  <tr><td>Orden</td><td>subportadoras 0…31 y después −32…−1</td></tr>
+  <tr><td>Usadas aquí</td><td>2…26 y −26…−1 (51). Se descartan la DC, la +1 (ruidosa en este chip) y las guardas</td></tr>
+</table>
+<p>El firmware calcula la amplitud \(|\hat H_k| = \sqrt{\mathrm{Re}^2 + \mathrm{Im}^2}\) y envía una línea de texto por trama.</p>
+
+<h3>Por qué se usa la amplitud y no la fase</h3>
+<p>La fase sería más rica, pero en un receptor comercial viene contaminada por errores que no tienen nada que ver con el entorno:</p>
+$$\angle\hat H_k = \angle H_k + \underbrace{2\pi \tfrac{k}{N}\,\delta}_{\text{STO}} + \underbrace{\beta}_{\text{CFO / PLL}} + Z_k$$
+<p>El desfase de muestreo (STO) añade una pendiente que cambia en cada trama y el desfase de frecuencia de portadora (CFO) añade un offset aleatorio. Se pueden corregir parcialmente, pero la amplitud ya contiene la firma del movimiento y es estable de una trama a otra.</p>
+
+<h3>Control automático de ganancia</h3>
+<p>El receptor ajusta su ganancia (AGC) en cada trama para no saturarse, lo que multiplica todas las amplitudes por un factor que cambia sin relación con el entorno. Se elimina normalizando cada trama por su media:</p>
+$$\tilde H_k(t) = \frac{|\hat H_k(t)|}{\frac{1}{K}\sum_{i} |\hat H_i(t)|}$$
+<p>Así queda solo la <em>forma</em> del canal, que es lo que cambia cuando alguien se mueve.</p>
+
+<!-- 6 ─────────────────────────────────────────────────────────────── -->
+<h2 id="cuerpo"><span class="n">6</span>El cuerpo humano ante las ondas</h2>
+<p>El cuerpo es, para una onda de 2,4 GHz, un bloque de agua salada. Los tejidos tienen una permitividad relativa alta y son conductores con pérdidas. Para el músculo a 2,45 GHz:</p>
+$$\varepsilon_r \approx 52{,}7, \qquad \sigma \approx 1{,}74\ \text{S/m}$$
+<p>Dos consecuencias:</p>
+<ul>
+  <li><strong>Refleja mucho.</strong> En incidencia normal, el coeficiente de reflexión en la frontera aire-tejido es aproximadamente
+  $$\Gamma = \frac{1-\sqrt{\varepsilon_r}}{1+\sqrt{\varepsilon_r}} \approx -0{,}76 \quad\Rightarrow\quad |\Gamma|^2 \approx 57\,\%$$
+  Más de la mitad de la potencia que incide en el cuerpo vuelve rebotada.</li>
+  <li><strong>Absorbe lo que entra.</strong> El campo que penetra se atenúa a \(1/e\) en una distancia del orden de
+  $$\delta \approx \frac{2}{\sigma}\sqrt{\frac{\varepsilon_0 \varepsilon_r}{\mu_0}} \approx 2\ \text{cm}$$
+  Por eso la onda prácticamente no atraviesa a una persona: la bordea, se refleja o se absorbe.</li>
+</ul>
+<p>El cuerpo es, por tanto, un reflector grande y móvil. Ni siquiera hace falta caminar: girar el torso o mover un brazo cambia caminos varios centímetros, que es más que media longitud de onda.</p>
+<div class="note">Estas potencias son minúsculas (el router emite como máximo unos 100 mW y aquí llegan picovatios). El proyecto solo <em>escucha</em> tramas que ya existen en la red; no emite nada adicional salvo pings al router en el modo conectado.</div>
+
+<!-- 7 ─────────────────────────────────────────────────────────────── -->
+<h2 id="fresnel"><span class="n">7</span>Zonas de Fresnel: dónde se detecta</h2>
+<p>¿Dónde tiene que estar alguien para que se note? Los puntos cuyo camino router → punto → ESP32 es más largo que el directo en exactamente \(n\lambda/2\) forman elipsoides con los dos aparatos en los focos: las <strong>zonas de Fresnel</strong>. En un punto a distancias \(d_1\) y \(d_2\) de cada extremo, el radio de la zona \(n\) es:</p>
+$$r_n = \sqrt{\frac{n\,\lambda\, d_1 d_2}{d_1 + d_2}}$$
+<p>Un cuerpo dentro de la primera zona altera mucho el trayecto directo; cruzar de una zona a la siguiente cambia la fase del rebote en \(\pi\), que es justo lo que hace oscilar la amplitud. Fuera de las primeras zonas el efecto se debilita y depende de los rebotes en paredes.</p>
+
+<figure>
+<svg id="fig-fresnel" viewBox="0 0 760 260" role="img" aria-label="Elipses de las zonas de Fresnel entre router y ESP32"></svg>
+<div class="calc">
+  <div><label for="r-d">Distancia router–ESP32: <output id="o-d"></output></label>
+  <input id="r-d" type="range" min="3" max="10" step="0.5" value="4"></div>
+  <div><label>Radio de la 1.ª zona en el centro: <output id="o-r1"></output></label></div>
+  <div><label>Radio de la 3.ª zona en el centro: <output id="o-r3"></output></label></div>
+</div>
+<figcaption>Figura 5. Primeras zonas de Fresnel (a escala) para el canal 9. La sensibilidad es máxima dentro de las primeras elipses.</figcaption>
+</figure>
+
+<table>
+  <tr><th>Dónde está la persona</th><th>Detección</th></tr>
+  <tr><td>Cruzando entre router y ESP32</td><td>Muy fuerte (corta el trayecto directo)</td></tr>
+  <tr><td>A 1–2 m de esa línea</td><td>Buena (primeras zonas de Fresnel)</td></tr>
+  <tr><td>A menos de 1 m del ESP32</td><td>Buena (rebote corto e intenso)</td></tr>
+  <tr><td>En otra parte de la habitación</td><td>Irregular: depende de los rebotes</td></tr>
+  <tr><td>En otra habitación</td><td>Débil; puede dar falsos positivos</td></tr>
+</table>
+<p>Colocación recomendada: router y ESP32 en lados opuestos de la estancia, a 2–5 m, a media altura y sin moverlos tras calibrar.</p>
+
+<!-- 8 ─────────────────────────────────────────────────────────────── -->
+<h2 id="procesado"><span class="n">8</span>Procesado de la señal</h2>
+<p>Con cada trama normalizada \(\tilde H_k(t)\) (\(K = 51\) subportadoras) el detector mantiene una ventana deslizante de \(W = 1\) s y calcula dos medidas cinco veces por segundo.</p>
+
+<h3>Dispersión temporal</h3>
+<p>Cuánto varía cada subportadora dentro de la ventana, promediado sobre todas:</p>
+$$S = \frac{1}{K}\sum_{k=1}^{K} \operatorname{std}_{t\in W}\!\left(\tilde H_k(t)\right)$$
+
+<h3>Agitación entre tramas</h3>
+<p>Cuánto cambia la forma del canal de una trama a la siguiente, con la mediana para ignorar tramas sueltas corruptas:</p>
+$$J = \operatorname*{mediana}_{t\in W} \; \frac{1}{K}\sum_{k=1}^{K} \left|\tilde H_k(t) - \tilde H_k(t-1)\right|$$
+<p>Ambas se pasan a escala logarítmica, \(\mathbf{x} = (\ln S, \ln J)\), porque el movimiento las multiplica más que sumarles.</p>
+
+<h3>Calibración robusta</h3>
+<p>Sin modelo entrenado, el detector graba 15 s de habitación quieta y estima la línea base con estadísticos robustos (un movimiento accidental durante la calibración no la estropea):</p>
+$$\mu_i = \operatorname{mediana}(x_i), \qquad \sigma_i = 1{,}4826\cdot\operatorname{mediana}\left|x_i - \mu_i\right|$$
+<p>El factor 1,4826 hace que la MAD equivalga a la desviación típica en una distribución normal. La puntuación de cada instante es</p>
+$$z = \max_i \frac{x_i - \mu_i}{\sigma_i}$$
+<p>y hay movimiento cuando \(z\) supera la sensibilidad (3 por defecto, ajustable con <code>--sens</code>) en <strong>dos lecturas seguidas</strong>. El estado se mantiene 1,5 s para que no parpadee.</p>
+
+<!-- 9 ─────────────────────────────────────────────────────────────── -->
+<h2 id="modelo"><span class="n">9</span>El modelo de aprendizaje</h2>
+<p>El umbral fijo funciona, pero cada habitación es distinta. Con <code>--entrenar</code> el detector graba 30 s de «quieto» y 30 s de «movimiento» y ajusta una <strong>regresión logística</strong>, el clasificador más pequeño que aprende de datos:</p>
+$$p(\text{movimiento}\mid\mathbf{x}) = \sigma\!\left(\mathbf{w}^\top \hat{\mathbf{x}} + b\right), \qquad \sigma(z) = \frac{1}{1+e^{-z}}$$
+<p>donde \(\hat{\mathbf{x}}\) son las medidas estandarizadas. Los pesos se obtienen minimizando la entropía cruzada por descenso de gradiente:</p>
+$$\mathcal{L} = -\frac{1}{N}\sum_{n}\left[y_n \ln p_n + (1-y_n)\ln(1-p_n)\right], \qquad \nabla_{\mathbf{w}}\mathcal{L} = \frac{1}{N}\sum_n (p_n - y_n)\,\hat{\mathbf{x}}_n$$
+<p>El 75 % de cada grabación se usa para entrenar y el 25 % final para medir el acierto con datos que el modelo no ha visto. El resultado se guarda en <code>modelo.json</code> (unos cientos de bytes) y está implementado en Python puro, sin librerías de IA.</p>
+<div class="note">¿Por qué no una red neuronal? Con dos medidas bien elegidas, la frontera entre «quieto» y «movimiento» es casi una recta, y un modelo pequeño generaliza mejor con un minuto de datos. Para reconocer <em>actividades</em> (caminar, sentarse, caer) sí haría falta usar las 51 subportadoras en bruto y una red convolucional o recurrente.</div>
+
+<!-- 10 ────────────────────────────────────────────────────────────── -->
+<h2 id="arquitectura"><span class="n">10</span>Arquitectura del sistema</h2>
+<h3>Firmware (ESP32, C++ / Arduino)</h3>
+<ul>
+  <li><strong>Modo conectado</strong> (con contraseña): se une a la red y hace ping al router cada 20 ms. Cada respuesta es una trama del router con CSI, así que el flujo de datos es constante aunque nadie use Internet.</li>
+  <li><strong>Modo pasivo</strong> (sin contraseña): escanea las redes de 2,4 GHz, sintoniza el canal más fuerte en modo promiscuo, cuenta durante 8 s qué emisor genera más tramas y se fija en él. No necesita unirse a la red.</li>
+  <li>El callback de CSI se ejecuta en la tarea Wi-Fi; solo filtra, calcula amplitudes y deja la trama en una cola. El bucle principal la escribe por USB a 921 600 baudios. Máximo unas 65 tramas/s.</li>
+</ul>
+<pre><code>CSI,&lt;ms&gt;,&lt;rssi&gt;,&lt;amp0&gt;,&lt;amp1&gt;,…,&lt;amp63&gt;     # una línea por trama
+# modo CONECTADO, canal 9, RSSI -70 dBm      # líneas de estado</code></pre>
+
+<h3>Detector (PC, Python)</h3>
+<ul>
+  <li>Detecta solo el puerto del ESP32 (chips CP210x o CH340).</li>
+  <li>Normaliza, calcula las medidas, aplica calibración o modelo y muestra una barra de nivel y un aviso sonoro al empezar el movimiento.</li>
+  <li>Única dependencia: <code>pyserial</code>.</li>
+</ul>
+
+<!-- 11 ────────────────────────────────────────────────────────────── -->
+<h2 id="uso"><span class="n">11</span>Cómo usarlo</h2>
+<p>Necesitas una placa ESP32 (probado en AZ-Delivery DevKitC V4, ESP32-WROOM-32), un cable micro-USB <strong>de datos</strong> y una red de 2,4 GHz.</p>
+<pre><code>git clone https://github.com/DARKATOV/esp32-csi.git
+cd esp32-csi
+pip install platformio pyserial
+copy include\settings.example.h include\settings.h   # y escribe tu red y contraseña
+pio run -t upload                                     # flashea el ESP32
+python detector.py                                    # calibra 15 s quieto y detecta</code></pre>
+<table>
+  <tr><th>Comando</th><th>Qué hace</th></tr>
+  <tr><td><code>python detector.py</code></td><td>Calibra y detecta</td></tr>
+  <tr><td><code>python detector.py --sens 2</code></td><td>Más sensible (menor = más sensible)</td></tr>
+  <tr><td><code>python detector.py --entrenar</code></td><td>Graba quieto y movimiento y entrena el modelo</td></tr>
+  <tr><td><code>python detector.py --port COM5</code></td><td>Fuerza el puerto serie</td></tr>
+</table>
+
+<!-- 12 ────────────────────────────────────────────────────────────── -->
+<h2 id="limites"><span class="n">12</span>Límites y privacidad</h2>
+<ul>
+  <li><strong>Detecta movimiento, no presencia.</strong> Una persona quieta (leyendo, durmiendo) apenas altera la señal. La respiración mueve el pecho unos milímetros: detectarla requiere técnicas mucho más finas.</li>
+  <li><strong>No localiza ni cuenta.</strong> Sabe que «algo se mueve», no dónde ni cuántos.</li>
+  <li><strong>Depende de la habitación.</strong> Mover el router, la placa o los muebles cambia la línea base: hay que recalibrar o reentrenar.</li>
+  <li><strong>Falsos positivos.</strong> Mascotas, ventiladores, cortinas o personas en estancias contiguas también mueven la señal.</li>
+  <li><strong>Estado de la versión 1.0.0.</strong> Probado de forma básica en una vivienda. Aún sin validación sistemática de aciertos y errores.</li>
+</ul>
+<p>El sensado Wi-Fi atraviesa paredes y no necesita el consentimiento visible de una cámara. Úsalo solo en espacios propios y con conocimiento de quienes viven en ellos. El sector lo está estandarizando con IEEE 802.11bf, la enmienda de Wi-Fi dedicada al sensado.</p>
+
+<!-- 13 ────────────────────────────────────────────────────────────── -->
+<h2 id="refs"><span class="n">13</span>Referencias</h2>
+<ol>
+  <li>Espressif Systems. <a href="https://docs.espressif.com/projects/esp-idf/en/latest/esp32/api-guides/wifi.html#wi-fi-channel-state-information">ESP-IDF Wi-Fi Driver: Wi-Fi Channel State Information</a>.</li>
+  <li>D. Halperin, W. Hu, A. Sheth, D. Wetherall. «Tool release: gathering 802.11n traces with channel state information». <em>ACM SIGCOMM CCR</em>, 2011.</li>
+  <li>F. Adib, D. Katabi. «See through walls with WiFi!». <em>ACM SIGCOMM</em>, 2013.</li>
+  <li>W. Wang, A. X. Liu, M. Shahzad, K. Ling, S. Lu. «Understanding and modeling of WiFi signal based human activity recognition». <em>ACM MobiCom</em>, 2015.</li>
+  <li>Y. Ma, G. Zhou, S. Wang. «WiFi sensing with channel state information: a survey». <em>ACM Computing Surveys</em> 52(3), 2019.</li>
+  <li>S. Gabriel, R. W. Lau, C. Gabriel. «The dielectric properties of biological tissues». <em>Physics in Medicine &amp; Biology</em> 41, 1996.</li>
+  <li>IEEE 802.11. Estándar 802.11a/g (capa física OFDM) y enmienda 802.11bf (WLAN sensing).</li>
+</ol>
+
+</main>
+
+<footer>© ATO LABS · DARKATOV. Todos los derechos reservados.</footer>
+
+<script>
+const NS = "http://www.w3.org/2000/svg";
+function el(tag, attrs, parent, text) {
+  const e = document.createElementNS(NS, tag);
+  for (const k in attrs) e.setAttribute(k, attrs[k]);
+  if (text !== undefined) e.textContent = text;
+  parent.appendChild(e);
+  return e;
+}
+const chFreq = ch => (2407 + 5 * ch) * 1e6;
+const fmt = (x, d = 1) => x.toFixed(d).replace(".", ",");
+
+// Figura 3: oscilación de amplitud
+function drawOsc() {
+  const svg = document.getElementById("fig-osc");
+  svg.innerHTML = "";
+  const ad = +document.getElementById("r-ad").value;
+  const ch = +document.getElementById("r-f").value;
+  const lambda = 3e8 / chFreq(ch);
+  document.getElementById("o-ad").textContent = fmt(ad, 2);
+  document.getElementById("o-f").textContent = `${ch} (${fmt(chFreq(ch) / 1e9, 3)} GHz, λ = ${fmt(lambda * 100)} cm)`;
+  const X0 = 60, X1 = 740, Y0 = 20, Y1 = 200, maxX = 0.30;
+  const ymin = 1 - 0.95, ymax = 1 + 0.95;
+  const sx = x => X0 + (x / maxX) * (X1 - X0);
+  const sy = y => Y1 - ((y - ymin) / (ymax - ymin)) * (Y1 - Y0);
+  for (let m = lambda / 2; m < maxX; m += lambda / 2)
+    el("line", { x1: sx(m), x2: sx(m), y1: Y0, y2: Y1, class: "s-muted", "stroke-dasharray": "3 4", "stroke-width": 1 }, svg);
+  el("line", { x1: X0, x2: X1, y1: Y1, y2: Y1, class: "s-muted" }, svg);
+  el("line", { x1: X0, x2: X0, y1: Y0, y2: Y1, class: "s-muted" }, svg);
+  let d = "";
+  for (let i = 0; i <= 400; i++) {
+    const x = (i / 400) * maxX;
+    const amp = Math.sqrt(1 + ad * ad + 2 * ad * Math.cos(2 * Math.PI * 2 * x / lambda));
+    d += (i ? "L" : "M") + sx(x).toFixed(1) + "," + sy(amp).toFixed(1);
+  }
+  el("path", { d, fill: "none", class: "s-acc", "stroke-width": 2.5 }, svg);
+  for (let cm = 0; cm <= 30; cm += 5)
+    el("text", { x: sx(cm / 100), y: 220, "text-anchor": "middle", "font-size": 12, class: "t-muted" }, svg, cm + " cm");
+  el("text", { x: 16, y: 110, "font-size": 12, class: "t-muted", transform: "rotate(-90 16 110)", "text-anchor": "middle" }, svg, "|H| / |Hs|");
+}
+
+// Figura 4: subportadoras reales
+function drawSc() {
+  const svg = document.getElementById("fig-sc");
+  const raw = [60,35,32,32,29,29,28,27,27,27,25,25,24,25,24,23,25,22,21,21,20,19,18,17,16,15,15,0,0,0,0,0,0,0,0,0,0,0,10,11,12,13,13,15,16,17,19,19,21,21,22,22,24,24,25,25,27,26,29,29,30,32,32,32];
+  const X0 = 50, X1 = 740, Y0 = 16, Y1 = 214, max = 36;
+  const bw = (X1 - X0) / 64;
+  el("line", { x1: X0, x2: X1, y1: Y1, y2: Y1, class: "s-muted" }, svg);
+  for (let sc = -32; sc <= 31; sc++) {
+    const idx = sc >= 0 ? sc : sc + 64;
+    const used = (sc >= 2 && sc <= 26) || (sc <= -1 && sc >= -26);
+    const v = used ? raw[idx] : Math.min(raw[idx], max);
+    const h = (v / max) * (Y1 - Y0);
+    const x = X0 + (sc + 32) * bw;
+    el("rect", { x: x + 1, y: Y1 - h, width: bw - 2, height: Math.max(h, 0), class: used ? "f-acc" : "f-muted", opacity: used ? 1 : 0.45 }, svg);
+    if (sc % 8 === 0 || sc === 26 || sc === -26)
+      el("text", { x: x + bw / 2, y: 234, "text-anchor": "middle", "font-size": 11, class: "t-muted" }, svg, sc);
+  }
+  el("text", { x: X0 + 32 * bw, y: 252, "text-anchor": "middle", "font-size": 12, class: "t-muted" }, svg, "subportadora k (cada una separada 312,5 kHz)");
+}
+
+// Figura 5: zonas de Fresnel
+function drawFresnel() {
+  const svg = document.getElementById("fig-fresnel");
+  svg.innerHTML = "";
+  const d = +document.getElementById("r-d").value;
+  const lambda = 3e8 / chFreq(9);
+  const r = n => Math.sqrt(n * lambda * (d / 2) * (d / 2) / d);
+  document.getElementById("o-d").textContent = fmt(d) + " m";
+  document.getElementById("o-r1").textContent = fmt(r(1) * 100, 0) + " cm";
+  document.getElementById("o-r3").textContent = fmt(r(3) * 100, 0) + " cm";
+  const X0 = 90, X1 = 670, cy = 125, scale = (X1 - X0) / d;
+  const colors = ["s-acc", "s-acc", "s-muted", "s-muted"];
+  for (let n = 4; n >= 1; n--) {
+    el("ellipse", { cx: (X0 + X1) / 2, cy, rx: (X1 - X0) / 2 + n * 2, ry: r(n) * scale, fill: "none", class: colors[n - 1],
+      "stroke-width": n === 1 ? 2.5 : 1.2, opacity: n === 1 ? 1 : 0.7 }, svg);
+  }
+  el("line", { x1: X0, x2: X1, y1: cy, y2: cy, class: "s-line", "stroke-width": 1, "stroke-dasharray": "4 4" }, svg);
+  el("rect", { x: X0 - 34, y: cy - 16, width: 34, height: 32, rx: 5, class: "f-card s-line", "stroke-width": 1.5 }, svg);
+  el("text", { x: X0 - 17, y: cy + 36, "text-anchor": "middle", "font-size": 12 }, svg, "Router");
+  el("rect", { x: X1, y: cy - 12, width: 36, height: 24, rx: 4, class: "f-acc" }, svg);
+  el("text", { x: X1 + 18, y: cy + 36, "text-anchor": "middle", "font-size": 12 }, svg, "ESP32");
+  el("text", { x: (X0 + X1) / 2, y: cy - r(1) * scale - 6, "text-anchor": "middle", "font-size": 12 }, svg, "1.ª zona");
+  el("text", { x: (X0 + X1) / 2, y: 250, "text-anchor": "middle", "font-size": 12, class: "t-muted" }, svg, `d = ${fmt(d)} m · escala real en ambos ejes`);
+}
+
+["r-ad", "r-f"].forEach(id => document.getElementById(id).addEventListener("input", drawOsc));
+document.getElementById("r-d").addEventListener("input", drawFresnel);
+drawOsc(); drawSc(); drawFresnel();
+</script>
+</body>
+</html>
